@@ -27,11 +27,21 @@ def cli() -> None:
 @click.argument("query")
 @click.option("--country", "-c", default=None, help="Country tag for discovered companies")
 @click.option("--num-results", "-n", default=30, help="Number of search results")
-def discover(query: str, country: str | None, num_results: int) -> None:
+@click.option("--reprocess", is_flag=True, help="Re-crawl URLs already in the database")
+def discover(query: str, country: str | None, num_results: int, reprocess: bool) -> None:
     """Discover companies via Google search and extract contact info."""
     from jobster.discover import run_discovery
 
-    run_discovery(query, country=country, num_results=num_results)
+    run_discovery(query, country=country, num_results=num_results, reprocess=reprocess)
+
+
+@cli.command()
+@click.option("--country", "-c", default=None, help="Filter by country")
+def browse(country: str | None) -> None:
+    """Browse and manage discovered companies interactively."""
+    from jobster.browse import run_browse
+
+    run_browse(country=country)
 
 
 @cli.command()

@@ -126,6 +126,11 @@ def get_companies(
     return [Company(**dict(r)) for r in rows]
 
 
+def get_known_urls(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute("SELECT url FROM companies").fetchall()
+    return {row["url"] for row in rows}
+
+
 def update_company_status(
     conn: sqlite3.Connection,
     company_id: int,

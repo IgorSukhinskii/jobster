@@ -11,7 +11,7 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from jobster.config import Config
-from jobster.db import get_connection, init_db, upsert_company
+from jobster.db import get_connection, get_known_urls, init_db, upsert_company
 from jobster.llm import extract_contact_info, find_contact_link
 from jobster.scraper import (
     extract_description,
@@ -131,7 +131,12 @@ async def _process_batch(
     return [r for r in results if isinstance(r, dict)]
 
 
-def run_discovery(query: str, country: str | None = None, num_results: int = 30) -> None:
+def run_discovery(
+    query: str,
+    country: str | None = None,
+    num_results: int = 30,
+    reprocess: bool = False,
+) -> None:
     """Main discovery pipeline."""
     config = Config.load()
     api_key = config.gemini_api_key
@@ -150,7 +155,25 @@ def run_discovery(query: str, country: str | None = None, num_results: int = 30)
         console.print("[red]No results found.[/red]")
         return
 
-    console.print(f"Found [bold]{len(urls)}[/bold] URLs, processing...")
+    # Step 1b: Skip URLs already in the database
+    if not reprocess:
+        conn = get_connection()
+        known = get_known_urls(conn)
+        conn.close()
+        new_urls = [u for u in urls if u not in known]
+        skipped = len(urls) - len(new_urls)
+        if skipped:
+            console.print(
+                f"[dim]Skipping {skipped} URL(s) already in database. "
+                f"Use --reprocess to re-crawl them.[/dim]"
+            )
+        urls = new_urls
+
+    if not urls:
+        console.print("[yellow]All found URLs are already in the database.[/yellow]")
+        return
+
+    console.print(f"Found [bold]{len(urls)}[/bold] new URLs, processing...")
 
     # Step 2: Process each URL
     with Progress(
