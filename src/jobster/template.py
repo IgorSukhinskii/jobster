@@ -10,8 +10,12 @@ from jobster.config import CONFIG_DIR
 OUTPUT_DIR = CONFIG_DIR / "letters"
 
 
+def _get_bundled_template_path() -> Path:
+    return Path(__file__).parent / "templates" / "cover_letter.typ"
+
+
 def render_cover_letter(
-    template_path: str,
+    template_path: str | None,
     *,
     company_name: str,
     contact_person: str | None,
@@ -27,7 +31,8 @@ def render_cover_letter(
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     # Read template
-    template = Path(template_path).read_text()
+    resolved = Path(template_path) if template_path else _get_bundled_template_path()
+    template = resolved.read_text()
 
     # Replace variables
     replacements = {

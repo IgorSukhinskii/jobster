@@ -2,7 +2,7 @@
 
 Automated job application CLI. Discovers companies via Google search, extracts
 contact info using Gemini AI, generates personalised cover letters with Typst,
-and sends applications by email or web form.
+and prepares applications for sending.
 
 ## How it works
 
@@ -11,8 +11,9 @@ and sends applications by email or web form.
    local SQLite database (`~/.jobster/jobster.db`).
 2. **Apply** — pulls `NEW` companies from the database, generates
    company-specific cover letter text with Gemini, lets you review each one
-   interactively, renders a PDF with Typst, then sends via SMTP or fills the web
-   form with Playwright.
+   interactively, renders a PDF with Typst, then copies the email body to your
+   clipboard, opens the letters folder, and tries to pre-fill your email client
+   via a `mailto:` link — or fills the web form with Playwright.
 
 State is tracked per company (`NEW` → `APPLIED` / `SKIPPED` / `ERROR`).
 
@@ -20,8 +21,17 @@ State is tracked per company (`NEW` → `APPLIED` / `SKIPPED` / `ERROR`).
 
 - Python 3.11+
 - [Typst](https://typst.app) (for PDF rendering)
-- A [Gemini API key](https://aistudio.google.com/app/apikey)
-- SMTP credentials (e.g. a Gmail app password)
+- A Gemini API key (see below)
+
+## Getting your Gemini API key
+
+1. Go to https://aistudio.google.com/app/apikey
+2. Sign in with your Google account
+3. Click **Create API key** and select or create a project
+4. Copy the key — it starts with `AIza`
+5. Paste it when `jobster config` asks for it
+
+The free tier is sufficient for typical usage.
 
 ## Setup
 
@@ -51,9 +61,8 @@ Prompts for:
 
 - Your name and email
 - Gemini API key
-- Path to your CV (PDF)
-- Path to the Typst cover letter template (see `templates/cover_letter.typ`)
-- SMTP host / port / username / password
+- Path to your CV PDF *(optional)*
+- Path to a custom Typst cover letter template *(optional — uses the built-in default if blank)*
 
 Settings are saved to `~/.jobster/config.toml`.
 
@@ -91,8 +100,11 @@ jobster apply --dry-run          # render PDFs but don't send
 
 For each approved company the tool:
 
-- Renders a cover letter PDF via Typst (saved to `~/.jobster/cover_letters/`)
-- Sends an email with the cover letter + CV attached, **or**
+- Renders a cover letter PDF via Typst (saved to `~/.jobster/letters/`)
+- Prints the email details (to, subject, body, attachments)
+- Copies the email body to your clipboard
+- Opens the letters folder so you can attach the PDF
+- Tries to open your email client with recipient and subject pre-filled via `mailto:`, **or**
 - Opens Chromium, auto-fills the web form, and waits for you to submit manually
 
 ### `jobster status`
@@ -122,8 +134,11 @@ Re-run the interactive configuration wizard.
 
 ## Cover letter template
 
-`templates/cover_letter.typ` is the default Typst template. Variables injected
-at render time:
+A built-in default template is included and used automatically. To customise it,
+copy `src/jobster/templates/cover_letter.typ`, edit it, and point
+`template_path` in your config to the new file.
+
+Variables injected at render time:
 
 | Variable                 | Value                                        |
 | ------------------------ | -------------------------------------------- |
@@ -134,14 +149,11 @@ at render time:
 | `#company_specific_text` | Gemini-generated paragraph about the company |
 | `#applicant_name`        | Your name from config                        |
 
-Copy and edit the template, then point `template_path` in your config to the new
-file.
-
 ## Data storage
 
-| Path                        | Contents                                  |
-| --------------------------- | ----------------------------------------- |
-| `~/.jobster/config.toml`    | Configuration                             |
-| `~/.jobster/jobster.db`     | SQLite database of companies              |
-| `~/.jobster/cover_letters/` | Generated PDF cover letters               |
-| `~/.jobster/screenshots/`   | Screenshots taken before form submissions |
+| Path                      | Contents                                  |
+| ------------------------- | ----------------------------------------- |
+| `~/.jobster/config.toml`  | Configuration                             |
+| `~/.jobster/jobster.db`   | SQLite database of companies              |
+| `~/.jobster/letters/`     | Generated PDF cover letters               |
+| `~/.jobster/screenshots/` | Screenshots taken before form submissions |

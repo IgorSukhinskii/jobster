@@ -11,7 +11,7 @@ from rich.console import Console
 from rich.prompt import Prompt
 from rich.table import Table
 
-from jobster.config import Config, SmtpConfig
+from jobster.config import Config
 from jobster.db import get_companies, get_connection, init_db
 
 console = Console()
@@ -134,23 +134,21 @@ def export(fmt: str) -> None:
 def config() -> None:
     """Configure Jobster settings interactively."""
     cfg = Config.load()
-
     console.print("[bold]Jobster Configuration[/bold]\n")
     console.print("Press Enter to keep current value.\n")
 
     cfg.name = Prompt.ask("Your name", default=cfg.name or "")
     cfg.email = Prompt.ask("Your email", default=cfg.email or "")
     cfg.gemini_api_key = Prompt.ask("Gemini API key", default=cfg.gemini_api_key or "")
-    cfg.cv_path = Prompt.ask("Path to CV (PDF)", default=cfg.cv_path or "")
-    cfg.template_path = Prompt.ask(
-        "Path to Typst cover letter template", default=cfg.template_path or ""
-    )
 
-    console.print("\n[bold]SMTP Settings[/bold]")
-    cfg.smtp.host = Prompt.ask("SMTP host", default=cfg.smtp.host or "smtp.gmail.com")
-    cfg.smtp.port = int(Prompt.ask("SMTP port", default=str(cfg.smtp.port)))
-    cfg.smtp.username = Prompt.ask("SMTP username", default=cfg.smtp.username or cfg.email)
-    cfg.smtp.password = Prompt.ask("SMTP password (app password)", default=cfg.smtp.password or "")
+    console.print("\n[dim]Optional — press Enter to skip:[/dim]")
+    cv_input = Prompt.ask("Path to CV PDF [optional]", default=cfg.cv_path or "")
+    cfg.cv_path = cv_input.strip() or None
+    tpl_input = Prompt.ask(
+        "Path to custom Typst template [optional, built-in default if blank]",
+        default=cfg.template_path or "",
+    )
+    cfg.template_path = tpl_input.strip() or None
 
     cfg.save()
     console.print("\n[green]Config saved to ~/.jobster/config.toml[/green]")

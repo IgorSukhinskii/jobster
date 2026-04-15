@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import email.message
-import smtplib
+import platform
+import subprocess
+import urllib.parse
 from datetime import date
 from pathlib import Path
 
@@ -81,50 +82,71 @@ def _batch_review(applications: list[dict]) -> list[dict]:
     return applications
 
 
-def _send_email(
-    config: Config,
-    company: Company,
-    cover_letter_pdf: Path,
-) -> None:
-    """Send application email with CV and cover letter attached."""
-    msg = email.message.EmailMessage()
-    msg["From"] = config.email
-    msg["To"] = company.contact_email
-    msg["Subject"] = f"Application — {config.name}"
-    msg.set_content(
+def _copy_to_clipboard(text: str) -> None:
+    system = platform.system()
+    if system == "Darwin":
+        subprocess.run(["pbcopy"], input=text.encode(), check=True)
+    elif system == "Linux":
+        for cmd in (["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
+            try:
+                subprocess.run(cmd, input=text.encode(), check=True)
+                return
+            except FileNotFoundError:
+                continue
+        raise RuntimeError("No clipboard tool found. Install xclip or xsel.")
+    elif system == "Windows":
+        subprocess.run(["clip"], input=text.encode("utf-16-le"), check=True)
+    else:
+        raise RuntimeError(f"Unsupported platform: {system}")
+
+
+def _open_path(path: str | Path) -> None:
+    system = platform.system()
+    if system == "Darwin":
+        subprocess.run(["open", str(path)], check=True)
+    elif system == "Linux":
+        subprocess.run(["xdg-open", str(path)], check=True)
+    elif system == "Windows":
+        subprocess.run(["start", str(path)], shell=True, check=True)
+
+
+def _prepare_email(config: Config, company: Company, cover_letter_pdf: Path) -> None:
+    subject = f"Application — {config.name}"
+    body = (
         f"Dear Hiring Manager,\n\n"
         f"Please find attached my application for a position at {company.name}.\n\n"
         f"Best regards,\n{config.name}"
     )
 
-    # Attach cover letter
-    cover_letter_data = cover_letter_pdf.read_bytes()
-    msg.add_attachment(
-        cover_letter_data,
-        maintype="application",
-        subtype="pdf",
-        filename=f"Cover_Letter_{company.name}.pdf",
-    )
-
-    # Attach CV if configured
+    console.rule(f"[bold]{company.name}[/bold]")
+    console.print(f"[dim]To:[/dim]      {company.contact_email}")
+    console.print(f"[dim]Subject:[/dim] {subject}")
+    console.print(f"[dim]Body:[/dim]\n{body}")
     if config.cv_path:
-        cv_path = Path(config.cv_path)
-        if cv_path.exists():
-            cv_data = cv_path.read_bytes()
-            msg.add_attachment(
-                cv_data,
-                maintype="application",
-                subtype="pdf",
-                filename=cv_path.name,
-            )
+        console.print(f"[dim]Attach:[/dim]  {config.cv_path}")
+    console.print(f"[dim]Attach:[/dim]  {cover_letter_pdf}")
 
-    # Send
-    smtp = config.smtp
-    with smtplib.SMTP(smtp.host, smtp.port) as server:
-        if smtp.use_tls:
-            server.starttls()
-        server.login(smtp.username, smtp.password)
-        server.send_message(msg)
+    # Copy body to clipboard (best-effort)
+    try:
+        _copy_to_clipboard(body)
+        console.print("[green]Email body copied to clipboard.[/green]")
+    except Exception as e:
+        console.print(f"[yellow]Clipboard unavailable ({e}). Copy the body above manually.[/yellow]")
+
+    # Open letters folder
+    _open_path(cover_letter_pdf.parent)
+
+    # Try mailto: pre-fill
+    mailto = (
+        f"mailto:{company.contact_email}"
+        f"?subject={urllib.parse.quote(subject)}"
+        f"&body={urllib.parse.quote(body)}"
+    )
+    try:
+        _open_path(mailto)
+        console.print("[green]Opened mailto: link in your email client.[/green]")
+    except Exception:
+        console.print("[yellow]Could not open email client automatically.[/yellow]")
 
 
 def _submit_form(company: Company, cover_letter_pdf: Path, config: Config) -> None:
@@ -240,34 +262,25 @@ def run_apply(
 
     if dry_run:
         console.print("[yellow]Dry run — skipping sending.[/yellow]")
-        # Still render PDFs in dry run mode
-        template_path = config.template_path
-        if template_path:
-            for app in approved:
-                company = app["company"]
-                try:
-                    pdf = render_cover_letter(
-                        template_path,
-                        company_name=company.name,
-                        contact_person=None,
-                        company_specific_text=app["company_text"],
-                        date=date.today().isoformat(),
-                        country=company.country,
-                        applicant_name=config.name,
-                    )
-                    console.print(f"  Generated: {pdf}")
-                except Exception as e:
-                    console.print(f"  [red]Failed to render PDF for {company.name}: {e}[/red]")
+        for app in approved:
+            company = app["company"]
+            try:
+                pdf = render_cover_letter(
+                    config.template_path,
+                    company_name=company.name,
+                    contact_person=None,
+                    company_specific_text=app["company_text"],
+                    date=date.today().isoformat(),
+                    country=company.country,
+                    applicant_name=config.name,
+                )
+                console.print(f"  Generated: {pdf}")
+            except Exception as e:
+                console.print(f"  [red]Failed to render PDF for {company.name}: {e}[/red]")
         conn.close()
         return
 
     # Send applications
-    template_path = config.template_path
-    if not template_path:
-        console.print("[red]Template path not configured. Run: jobster config[/red]")
-        conn.close()
-        return
-
     for app in approved:
         company = app["company"]
         console.print(f"\nProcessing: [bold]{company.name}[/bold]")
@@ -275,7 +288,7 @@ def run_apply(
         try:
             # Render cover letter
             pdf = render_cover_letter(
-                template_path,
+                config.template_path,
                 company_name=company.name,
                 contact_person=None,
                 company_specific_text=app["company_text"],
@@ -286,12 +299,12 @@ def run_apply(
             console.print(f"  Cover letter: {pdf}")
 
             if company.contact_email:
-                _send_email(config, company, pdf)
-                console.print(f"  [green]Email sent to {company.contact_email}[/green]")
+                _prepare_email(config, company, pdf)
+                console.print(f"[green]Email prepared for {company.contact_email}[/green]")
                 record_application(
                     conn,
                     company_id=company.id,
-                    method="email",
+                    method="email_prepared",
                     cover_letter_path=str(pdf),
                 )
             elif company.form_url:
